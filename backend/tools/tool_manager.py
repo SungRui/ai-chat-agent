@@ -1,12 +1,10 @@
-from tools.calculator import calculator
-
-tools = {"calculator": calculator}
+from tools.registry import get_tool
 
 
-def call_tool(tool_name, params):
-    tool = tools.get(tool_name)
+def call_tool(name, args):
+    tool = get_tool(name)
 
     if not tool:
         return "工具不存在"
 
-    return tool(**params)
+    return tool(**args)

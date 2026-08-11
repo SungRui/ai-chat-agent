@@ -1,6 +1,6 @@
-def calculator(expression):
+def calculate(expression):
     try:
         result = eval(expression)
-        return str(result)
+        return result
     except Exception:
         return "计算失败"

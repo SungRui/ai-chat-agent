@@ -8,11 +8,10 @@ client = OpenAI(
 )
 
 
-def chat_with_ai(messages):
+def chat_with_ai(messages, tools=None):
     # 发送给模型
     response = client.chat.completions.create(
-        model="deepseek-chat",
-        messages=messages,
+        model="deepseek-chat", messages=messages, tools=tools
     )
 
     return response.choices[0].message.content
