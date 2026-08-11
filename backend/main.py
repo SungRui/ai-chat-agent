@@ -1,16 +1,9 @@
-import os
+from fastapi import FastAPI, HTTPException
 
-from fastapi import FastAPI
-from dotenv import load_dotenv
-from openai import OpenAI
+from schemas import ChatRequest, ChatResponse
+from llm import chat_with_ai
 
-load_dotenv()
-
-app = FastAPI()
-
-client = OpenAI(
-    api_key=os.getenv("DEEPSEEK_API_KEY"), base_url="https://api.deepseek.com"
-)
+app = FastAPI(title="AI Agent Backend", version="1.0")
 
 
 @app.get("/")
@@ -18,13 +11,10 @@ def root():
     return {"message": "AI Agent Backend Running"}
 
 
-@app.get("/chat")
-def chat(message: str):
-    response = client.chat.completions.create(
-        model="deepseek-chat",
-        messages=[
-            {"role": "system", "content": "你是一个AI助手"},
-            {"role": "user", "content": message},
-        ],
-    )
-    return {"answer": response.choices[0].message.content}
+@app.post("/api/chat", response_model=ChatResponse)
+def chat(request: ChatRequest):
+    try:
+        answer = chat_with_ai(request.message)
+        return {"answer": answer}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
