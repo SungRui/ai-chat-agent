@@ -14,4 +14,4 @@ def chat_with_ai(messages, tools=None):
         model="deepseek-chat", messages=messages, tools=tools
     )
 
-    return response.choices[0].message.content
+    return response.choices[0].message
