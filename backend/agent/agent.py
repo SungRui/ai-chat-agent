@@ -1,18 +1,11 @@
 from agent.memory import ConversationMemory
-
-# 作用：调用大模型
-from llm import chat_with_ai
+from agent.reasoner import Reasoner
+from agent.executor import ToolExecutor
+from agent.finalizer import Finalizer
+from agent.state import AgentState
 
 # 加载prompt
 from prompt_loader import load_prompt
-
-# 工具执行器
-from tools.tool_manager import call_tool
-
-# 工具定义
-from tools.schema import tools
-
-import json
 
 
 class Agent:
@@ -20,6 +13,9 @@ class Agent:
         # 初始化记忆模块
         # Agent实例创建时只初始化一次
         self.memory = ConversationMemory()
+        self.reasoner = Reasoner()
+        self.executor = ToolExecutor()
+        self.finalizer = Finalizer()
         # 系统提示词
         self.system_prompt = {
             "role": "system",
@@ -27,104 +23,115 @@ class Agent:
         }
 
     def run(self, session_id, message):
-        """
-        Agent核心执行流程
-
-        用户输入
-            |
-            ↓
-        LLM判断是否调用工具
-            |
-            ↓
-        工具执行
-            |
-            ↓
-        LLM总结
-            |
-            ↓
-        返回结果
-        """
-
-        # ===============================
         # 1. 保存用户消息
-        # ===============================
         self.memory.add_message(session_id, "user", message)
-        # ===============================
         # 2. 获取历史消息
-        # ===============================
         history = self.memory.get_messages(session_id)
 
         # 构造发送给LLM的messages
-        messages = [self.system_prompt]
-        messages.extend(history)
+        state = AgentState(system_prompt=self.system_prompt, history=history)
 
-        # ===============================
-        # 3. 第一次调用LLM
-        # ===============================
-        response = chat_with_ai(messages, tools)
+        while state.status == "running":
+            if state.iteration >= state.max_iterations:
+                state.status = "max_iterations_exceeded"
+                break
 
-        # ===============================
-        # 4. 判断是否需要调用工具
-        # ===============================
-        if response.tool_calls:
-            tool_call = response.tool_calls[0]
+            state.iteration += 1
+            print(f"========== 第 {state.iteration} 轮 ==========")
+            response = self.reasoner.think(state.messages)
+
+            if not response.tool_calls:
+                state.answer = response.content
+                state.status = "completed"
+                break
+
+            state.messages.append(response)
 
             tool_calls_data = []
-            # 保存工具调用信息
-            for tool in response.tool_calls:
+            for tool_call in response.tool_calls:
                 tool_calls_data.append(
                     {
-                        "id": tool.id,
-                        "name": tool.function.name,
-                        "arguments": tool.function.arguments,
+                        "id": tool_call.id,
+                        "name": tool_call.function.name,
+                        "arguments": tool_call.function.arguments,
                     }
                 )
-            # ===============================
-            # 保存 assistant tool_call
-            # ===============================
+
             self.memory.add_message(
-                session_id, "assistant", None, tool_call.id, tool_calls_data
+                session_id, "assistant", None, tool_calls=tool_calls_data
             )
 
-            # 将assistant工具调用加入上下文
-            messages.append(response)
-
-            # ===============================
-            # 5. 执行工具
-            # ===============================
             for tool_call in response.tool_calls:
-                tool_name = tool_call.function.name
-                args = json.loads(tool_call.function.arguments)
+                tool_result = self.executor.execute(tool_call)
 
-                result = call_tool(tool_name, args)
-
-                # 保存tool执行结果
-                self.memory.add_message(
-                    session_id, "tool", str(result), tool_call.id, tool_name=tool_name
-                )
-                # 把工具结果告诉LLM
-                messages.append(
+                state.tool_history.append(
                     {
-                        "role": "tool",
-                        "content": str(result),
-                        "tool_call_id": tool_call.id,
+                        "tool": tool_result["tool_name"],
+                        "input": tool_result["args"],
+                        "output": tool_result["result"],
                     }
                 )
 
-            # ===============================
-            # 6. 第二次调用LLM
-            # ===============================
-            final_response = chat_with_ai(messages)
+                tool_message = self.executor.build_message(
+                    tool_call, tool_result["result"]
+                )
 
-            answer = final_response.content
-        else:
-            # ===============================
-            # 普通聊天
-            # ===============================
-            answer = response.content
-        # ===============================
-        # 7. 保存最终AI回复
-        # ===============================
-        self.memory.add_message(session_id, "assistant", answer)
+                state.messages.append(tool_message)
 
-        return answer
+                self.memory.add_message(
+                    session_id,
+                    "tool",
+                    str(tool_result["result"]),
+                    tool_call.id,
+                    tool_name=tool_call.function.name,
+                )
+
+        if state.status != "completed":
+            state.answer = self.finalizer.generate(message, state.tool_history)
+
+        self.memory.add_message(session_id, "assistant", state.answer)
+
+        return state.answer
+
+
+"""
+当前版本agent流程图：
+用户输入
+   |
+   ↓
+Memory
+   |
+   ↓
+messages
+   |
+   ↓
+Reasoner
+   |
+   |
+   +------------+
+   |            |
+有tool_call     没tool_call
+   |            |
+   ↓            ↓
+Executor       answer
+   |
+   ↓
+tool result
+   |
+   ↓
+messages追加
+   |
+   ↓
+下一轮Reasoner
+
+
+循环结束
+   |
+   |
+   +----------------+
+   |                |
+finished=True   finished=False
+   |                |
+   ↓                ↓
+直接返回answer    Finalizer总结
+"""
