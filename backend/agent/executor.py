@@ -1,8 +1,44 @@
 import json
 from tools.tool_manager import call_tool
+from agent.error_classifier import ErrorClassifier
+from agent.tool_retry import ToolRetryManager
 
 
 class ToolExecutor:
+
+    def __init__(self, max_retries=2):
+        self.retry_manager = ToolRetryManager(max_retries=max_retries)
+
+    def _execute_once(self, tool_call):
+        try:
+            tool_name = tool_call.function.name
+            args = json.loads(tool_call.function.arguments)
+            tool_call_id = tool_call.id
+
+            result = call_tool(tool_name, args)
+
+            print("tool_name:", tool_name)
+            print("arguments:", args)
+            print("result:", result)
+
+            return {
+                "success": True,
+                "tool_name": tool_name,
+                "args": args,
+                "result": result,
+                "tool_call_id": tool_call_id,
+            }
+
+        except Exception as e:
+            return {
+                "success": False,
+                "tool_name": tool_name,
+                "args": args,
+                "error_type": type(e).__name__,
+                "error": str(e),
+                "tool_call_id": tool_call_id,
+            }
+
     def execute(self, tool_call):
         """
         执行 LLM 返回的单个工具调用。
@@ -17,16 +53,29 @@ class ToolExecutor:
         3. 调用 Tool Manager
         4. 返回工具执行结果
         """
-        tool_name = tool_call.function.name
-        args = json.loads(tool_call.function.arguments)
+        retry_count = 0
 
-        result = call_tool(tool_name, args)
+        while True:
+            result = self._execute_once(tool_call)
 
-        print("tool_name:", tool_name)
-        print("arguments:", args)
-        print("result:", result)
+            # 成功
+            if result["success"]:
+                return result
 
-        return {"tool_name": tool_name, "args": args, "result": result}
+            # 失败
+            strategy = ErrorClassifier.classify(result["error_type"])
+            print("tool error:", result["error"])
+            print("error strategy:", strategy)
+            if strategy != "retry":
+                return result
+
+            # retry策略
+            if self.retry_manager.should_retry(retry_count):
+                retry_count += 1
+                print(f"tool retry {retry_count}")
+                continue
+            else:
+                return result
 
     def build_message(self, tool_call, result):
         """

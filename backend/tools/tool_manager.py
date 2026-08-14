@@ -5,6 +5,6 @@ def call_tool(name, args):
     tool = get_tool(name)
 
     if not tool:
-        return "工具不存在"
+        raise Exception(f"tool {name} not found")
 
     return tool(**args)
