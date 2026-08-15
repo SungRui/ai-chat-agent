@@ -1,3 +1,6 @@
+from agent.agent_status import AgentStatus
+
+
 class AgentState:
 
     def __init__(self, system_prompt=None, history=None):
@@ -15,7 +18,7 @@ class AgentState:
         self.iteration = 0
         self.max_iterations = 5
         # 状态
-        self.status = "running"
+        self.status = AgentStatus.RUNNING
         # 最终回答
         self.answer = None
         # 错误信息

@@ -5,7 +5,7 @@ class RetryPolicy:
     @staticmethod
     def should_retry(error):
         # 用 [ ] → list（列表）
-        # 用 ( ) → tuple（元组
+        # 用 ( ) → tuple（元组）
         retry_errors = (
             openai.APIConnectionError,
             openai.APITimeoutError,

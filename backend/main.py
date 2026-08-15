@@ -45,4 +45,4 @@ def chat(request: ChatRequest):
         return {"answer": answer}
     except Exception as e:
         # 实际生产环境应该记录日志，而不是直接暴露错误
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail="Internal Server Error")

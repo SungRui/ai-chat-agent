@@ -1,24 +1,26 @@
 from agent.memory import ConversationMemory
 from agent.reasoner import Reasoner
 from agent.executor import ToolExecutor
-from agent.finalizer import Finalizer
 from agent.state import AgentState
 from agent.error_handler import AgentErrorHandler
 from agent.recovery import RecoveryManager
+from agent.agent_status import AgentStatus
 
-# 加载prompt
+# 加载 prompt
 from prompt_loader import load_prompt
 
 
 class Agent:
+
     def __init__(self):
         # 初始化记忆模块
-        # Agent实例创建时只初始化一次
+        # Agent 实例创建时只初始化一次
         self.memory = ConversationMemory()
+
         self.reasoner = Reasoner()
         self.executor = ToolExecutor()
-        self.finalizer = Finalizer()
         self.recovery = RecoveryManager()
+
         # 系统提示词
         self.system_prompt = {
             "role": "system",
@@ -26,37 +28,62 @@ class Agent:
         }
 
     def run(self, session_id, message):
+
         # 1. 保存用户消息
         self.memory.add_message(session_id, "user", message)
+
         # 2. 获取历史消息
         history = self.memory.get_messages(session_id)
 
-        # 构造发送给LLM的messages
+        # 3. 创建 Agent State
         state = AgentState(system_prompt=self.system_prompt, history=history)
 
-        while state.status == "running":
+        # 4. Agent 主循环
+        while state.status == AgentStatus.RUNNING:
+
+            # 检查最大执行轮数
             if state.iteration >= state.max_iterations:
-                state.status = "max_iterations_exceeded"
+                state.status = AgentStatus.MAX_ITERATIONS
+
+                state.error = {
+                    "type": "max_iterations_exceeded",
+                    "message": "Agent exceeded maximum iterations",
+                }
+
                 break
 
+            # 当前 Reasoning 轮次 +1
             state.iteration += 1
-            print(f"========== 第 {state.iteration} 轮 ==========")
-            response = self.reasoner.think(state.messages)
 
-            if not response.tool_calls:
-                state.answer = response.content
-                state.status = "completed"
+            print(f"========== 第 {state.iteration} 轮 ==========")
+
+            try:
+                # 5. Reasoner：让 LLM 决定下一步
+                response = self.reasoner.think(state.messages)
+            except Exception as e:
+                AgentErrorHandler.handle(state, "llm_error", e)
                 break
 
+            # 6. LLM 直接回答
+            if not response.tool_calls:
+                state.answer = response.content or "抱歉，模型没有返回有效回答。"
+                state.status = AgentStatus.COMPLETED
+                break
+
+            # 7. 保存 Assistant Tool Call Message
             state.messages.append(response)
 
             tool_calls_data = []
+
             for tool_call in response.tool_calls:
                 tool_calls_data.append(
                     {
                         "id": tool_call.id,
-                        "name": tool_call.function.name,
-                        "arguments": tool_call.function.arguments,
+                        "type": "function",
+                        "function": {
+                            "name": tool_call.function.name,
+                            "arguments": tool_call.function.arguments,
+                        },
                     }
                 )
 
@@ -64,10 +91,15 @@ class Agent:
                 session_id, "assistant", None, tool_calls=tool_calls_data
             )
 
+            should_rethink = False
+            # 8. 执行 Tool Calls
             for tool_call in response.tool_calls:
+
                 tool_result = self.executor.execute(tool_call)
 
+                # Tool 执行成功
                 if tool_result["success"]:
+
                     state.tool_history.append(
                         {
                             "tool": tool_result["tool_name"],
@@ -79,30 +111,20 @@ class Agent:
                     tool_message = self.executor.build_message(
                         tool_call, tool_result["result"]
                     )
+
                     state.messages.append(tool_message)
-                    memory_tool_result = str(tool_result["result"])
+
+                    # 保存 Tool Message
+                    self.memory.add_tool_message(
+                        session_id=session_id,
+                        tool_call_id=tool_call.id,
+                        tool_name=tool_call.function.name,
+                        content=str(tool_result["result"]),
+                    )
+
+                # Tool 执行失败
                 else:
-                    recovery = self.recovery.handle(tool_result)
-
-                    if recovery["action"] == "llm_fix":
-                        state.messages.append(recovery["message"])
-                        continue
-                    elif recovery["action"] == "explain":
-                        state.status = "failed"
-                        state.error = {
-                            "type": "tool_error",
-                            "message": recovery["message"],
-                        }
-                        break
-                    else:
-                        state.status = "failed"
-
-                        state.error = {
-                            "type": "tool_error",
-                            "message": recovery["message"],
-                        }
-
-                    # 保存失败记录
+                    # 保存失败的 Tool 执行记录
                     state.tool_history.append(
                         {
                             "tool": tool_result["tool_name"],
@@ -110,70 +132,52 @@ class Agent:
                             "error": tool_result["error"],
                         }
                     )
-                    break
 
-                self.memory.add_message(
-                    session_id,
-                    "tool",
-                    memory_tool_result,
-                    tool_call.id,
-                    tool_name=tool_call.function.name,
-                )
+                    recovery = self.recovery.handle(tool_result)
 
-        if state.status != "completed":
-            try:
-                state.answer = self.finalizer.generate(message, state.tool_history)
+                    # Recovery：让 LLM 修正参数
+                    if recovery["action"] == "llm_fix":
+                        recovery_message = recovery["message"]
+                        # 加入当前 Agent 上下文
+                        state.messages.append(recovery_message)
+                        # 同时保存到 Memory
+                        self.memory.add_tool_message(
+                            session_id=session_id,
+                            tool_call_id=tool_result["tool_call_id"],
+                            tool_name=tool_result["tool_name"],
+                            content=recovery_message["content"],
+                        )
+                        # 当前 Tool 失败，需要 LLM 重新思考
+                        should_rethink = True
+                        # 结束当前这一组 Tool Calls
+                        break
 
-            except Exception as e:
-                AgentErrorHandler.handle(state, "finalizer_error", e)
-                state.answer = "抱歉，处理过程中出现异常。"
+                    # Recovery：explain || failed 无法恢复
+                    else:
+                        state.status = AgentStatus.FAILED
+                        state.error = {
+                            "type": "tool_error",
+                            "message": recovery["message"],
+                        }
+                        # 保存 Tool Error
+                        self.memory.add_tool_message(
+                            session_id=session_id,
+                            tool_call_id=tool_result["tool_call_id"],
+                            tool_name=tool_result["tool_name"],
+                            content=tool_result["error"],
+                        )
+                        break
 
-        if state.status == "failed":
+            if should_rethink:
+                continue
+        # 9. Agent 非正常结束
+        if state.status in (
+            AgentStatus.FAILED,
+            AgentStatus.MAX_ITERATIONS,
+        ):
             state.answer = AgentErrorHandler.generate_message(state)
 
+        # 10. 保存最终 Assistant Answer
         self.memory.add_message(session_id, "assistant", state.answer)
 
         return state.answer
-
-
-"""
-当前版本agent流程图：
-用户输入
-   |
-   ↓
-Memory
-   |
-   ↓
-messages
-   |
-   ↓
-Reasoner
-   |
-   |
-   +------------+
-   |            |
-有tool_call     没tool_call
-   |            |
-   ↓            ↓
-Executor       answer
-   |
-   ↓
-tool result
-   |
-   ↓
-messages追加
-   |
-   ↓
-下一轮Reasoner
-
-
-循环结束
-   |
-   |
-   +----------------+
-   |                |
-finished=True   finished=False
-   |                |
-   ↓                ↓
-直接返回answer    Finalizer总结
-"""

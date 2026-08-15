@@ -10,10 +10,13 @@ class ToolExecutor:
         self.retry_manager = ToolRetryManager(max_retries=max_retries)
 
     def _execute_once(self, tool_call):
+        tool_name = None
+        args = None
+        tool_call_id = None
         try:
+            tool_call_id = tool_call.id
             tool_name = tool_call.function.name
             args = json.loads(tool_call.function.arguments)
-            tool_call_id = tool_call.id
 
             result = call_tool(tool_name, args)
 
@@ -26,6 +29,8 @@ class ToolExecutor:
                 "tool_name": tool_name,
                 "args": args,
                 "result": result,
+                "error_type": None,
+                "error": None,
                 "tool_call_id": tool_call_id,
             }
 
@@ -34,6 +39,7 @@ class ToolExecutor:
                 "success": False,
                 "tool_name": tool_name,
                 "args": args,
+                "result": None,
                 "error_type": type(e).__name__,
                 "error": str(e),
                 "tool_call_id": tool_call_id,
