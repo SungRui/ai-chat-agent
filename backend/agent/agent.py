@@ -64,6 +64,16 @@ class Agent:
                 AgentErrorHandler.handle(state, "llm_error", e)
                 break
 
+            if response.tool_calls:
+                for tool_call in response.tool_calls:
+                    print(
+                        "LLM tool_call:",
+                        tool_call.function.name,
+                        tool_call.function.arguments,
+                    )
+            else:
+                print("LLM direct response:", response.content)
+
             # 6. LLM 直接回答
             if not response.tool_calls:
                 state.answer = response.content or "抱歉，模型没有返回有效回答。"
@@ -135,8 +145,10 @@ class Agent:
 
                     recovery = self.recovery.handle(tool_result)
 
+                    print("recovery action:", recovery["action"])
                     # Recovery：让 LLM 修正参数
                     if recovery["action"] == "llm_fix":
+                        print("🔄 LLM Fix：重新进入 Reasoning")
                         recovery_message = recovery["message"]
                         # 加入当前 Agent 上下文
                         state.messages.append(recovery_message)

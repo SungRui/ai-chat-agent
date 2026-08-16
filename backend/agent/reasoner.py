@@ -7,6 +7,7 @@ from agent.retry import RetryPolicy
 class Reasoner:
 
     def __init__(self, max_attempts=3):
+        # 总尝试次数（包含第一次调用）
         self.max_attempts = max_attempts
 
     def think(self, messages):
@@ -42,6 +43,12 @@ class Reasoner:
                 if not RetryPolicy.should_retry(e):
                     raise
                 delay = 2**attempt
+                print(
+                    f"[LLM Retry] "
+                    f"attempt={attempt + 1}/{self.max_attempts}, "
+                    f"error={type(e).__name__}, "
+                    f"sleep={delay}s"
+                )
                 time.sleep(delay)
 
         raise last_error
