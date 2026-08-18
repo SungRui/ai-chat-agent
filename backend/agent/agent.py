@@ -1,3 +1,4 @@
+import uuid
 from agent.memory import ConversationMemory
 from agent.reasoner import Reasoner
 from agent.executor import ToolExecutor
@@ -5,6 +6,8 @@ from agent.state import AgentState
 from agent.error_handler import AgentErrorHandler
 from agent.recovery import RecoveryManager
 from agent.agent_status import AgentStatus
+from execution_trace.recorder import TraceRecorder
+from execution_trace.repository import TraceRepository
 
 # 加载 prompt
 from prompt_loader import load_prompt
@@ -20,6 +23,7 @@ class Agent:
         self.reasoner = Reasoner()
         self.executor = ToolExecutor()
         self.recovery = RecoveryManager()
+        self.trace_repository = TraceRepository()
 
         # 系统提示词
         self.system_prompt = {
@@ -29,11 +33,20 @@ class Agent:
 
     def run(self, session_id, message):
 
+        run_id = str(uuid.uuid4())
+        trace = TraceRecorder(
+            run_id=run_id, session_id=session_id, repository=self.trace_repository
+        )
+
+        trace.start_run()
+        trace.record("run_started", {"session_id": session_id, "message": message})
+
         # 1. 保存用户消息
         self.memory.add_message(session_id, "user", message)
 
         # 2. 获取历史消息
         history = self.memory.get_messages(session_id)
+        trace.record("memory_loaded", {"message_count": len(history)})
 
         # 3. 创建 Agent State
         state = AgentState(system_prompt=self.system_prompt, history=history)
@@ -58,21 +71,20 @@ class Agent:
             print(f"========== 第 {state.iteration} 轮 ==========")
 
             try:
+                trace.record("llm_called", {"iteration": state.iteration})
                 # 5. Reasoner：让 LLM 决定下一步
                 response = self.reasoner.think(state.messages)
+                trace.record(
+                    "llm_response",
+                    {
+                        "iteration": state.iteration,
+                        "has_tool_calls": bool(response.tool_calls),
+                        "tool_call_count": len(response.tool_calls or []),
+                    },
+                )
             except Exception as e:
                 AgentErrorHandler.handle(state, "llm_error", e)
                 break
-
-            if response.tool_calls:
-                for tool_call in response.tool_calls:
-                    print(
-                        "LLM tool_call:",
-                        tool_call.function.name,
-                        tool_call.function.arguments,
-                    )
-            else:
-                print("LLM direct response:", response.content)
 
             # 6. LLM 直接回答
             if not response.tool_calls:
@@ -105,7 +117,25 @@ class Agent:
             # 8. 执行 Tool Calls
             for tool_call in response.tool_calls:
 
+                trace.record(
+                    "tool_call_requested",
+                    {
+                        "iteration": state.iteration,
+                        "tool_call_id": tool_call.id,
+                        "tool_name": tool_call.function.name,
+                        "arguments": tool_call.function.arguments,
+                    },
+                )
                 tool_result = self.executor.execute(tool_call)
+                trace.record(
+                    "tool_executed",
+                    {
+                        "iteration": state.iteration,
+                        "tool_call_id": tool_call.id,
+                        "tool_name": tool_result["tool_name"],
+                        "success": tool_result["success"],
+                    },
+                )
 
                 # Tool 执行成功
                 if tool_result["success"]:
@@ -134,6 +164,15 @@ class Agent:
 
                 # Tool 执行失败
                 else:
+                    trace.record(
+                        "tool_failed",
+                        {
+                            "iteration": state.iteration,
+                            "tool_call_id": tool_result["tool_call_id"],
+                            "tool_name": tool_result["tool_name"],
+                            "error": tool_result["error"],
+                        },
+                    )
                     # 保存失败的 Tool 执行记录
                     state.tool_history.append(
                         {
@@ -143,7 +182,21 @@ class Agent:
                         }
                     )
 
+                    trace.record(
+                        "recovery_started",
+                        {
+                            "iteration": state.iteration,
+                            "tool_name": tool_result["tool_name"],
+                        },
+                    )
                     recovery = self.recovery.handle(tool_result)
+                    trace.record(
+                        "recovery_action",
+                        {
+                            "iteration": state.iteration,
+                            "action": recovery["action"],
+                        },
+                    )
 
                     print("recovery action:", recovery["action"])
                     # Recovery：让 LLM 修正参数
@@ -191,5 +244,16 @@ class Agent:
 
         # 10. 保存最终 Assistant Answer
         self.memory.add_message(session_id, "assistant", state.answer)
+        trace.record(
+            "final_answer",
+            {"status": state.status.value, "answer": state.answer},
+        )
+
+        trace.record(
+            "run_finished",
+            {"status": state.status.value, "iteration": state.iteration},
+        )
+
+        trace.finish_run(state.status.value)
 
         return state.answer

@@ -1,51 +1,16 @@
-import os
-import sqlite3
 import json
-
-"""
-__file__：当前文件路径
-
-os.path.abspath(__file__)：
-获取当前文件的绝对路径
-
-内层 os.path.dirname：
-去掉文件名，得到 agent 目录
-
-外层 os.path.dirname：
-得到 backend 目录
-
-所以 BASE_DIR 就是 backend 项目根目录
-"""
-
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-db_path = os.path.join(
-    BASE_DIR,
-    "database",
-    "memory.db",
-)
+from database.db import get_connection
 
 
 class ConversationMemory:
 
     def __init__(self):
         """
-        SQLite 默认：
-        一个线程创建的连接，只能这个线程使用。
-
-        FastAPI 可能存在多个线程处理请求，
-        所以这里关闭 SQLite 的线程检查。
-
-        注意：
-        check_same_thread=False
-        只是允许跨线程使用这个连接，
-        并不意味着 SQLite 自动解决了并发安全问题。
+        初始化 Conversation Memory。
+        数据库连接统一由 database.db 提供。
         """
 
-        self.conn = sqlite3.connect(
-            db_path,
-            check_same_thread=False,
-        )
+        self.conn = get_connection()
 
         self.create_table()
 
@@ -53,6 +18,7 @@ class ConversationMemory:
 
         cursor = self.conn.cursor()
 
+        # 1. Conversation Memory
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS messages(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,6 +30,30 @@ class ConversationMemory:
                 tool_name TEXT
             )
             """)
+
+        # 2. Agent Run
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS agent_runs(
+                run_id TEXT PRIMARY KEY,
+                session_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                started_at TEXT NOT NULL,
+                finished_at TEXT
+            )
+            """)
+
+        # 3. Agent Execution Trace
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS agent_trace_events(
+                event_id TEXT PRIMARY KEY,
+                run_id TEXT NOT NULL,
+                event_type TEXT NOT NULL,
+                timestamp TEXT NOT NULL,
+                data TEXT,
+                FOREIGN KEY(run_id)
+                    REFERENCES agent_runs(run_id)
+            )
+        """)
 
         self.conn.commit()
 
