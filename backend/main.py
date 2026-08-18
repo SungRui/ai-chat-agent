@@ -13,6 +13,7 @@ LLM怎么调用。
 """
 
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from api.trace import router as trace_router
 
 from schemas.schemas import ChatRequest, ChatResponse
@@ -20,6 +21,13 @@ from agent.agent import Agent
 
 # 创建Web服务实例
 app = FastAPI(title="AI Agent Backend", version="1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173"],  # 允许所有来源
+    allow_credentials=True,
+    allow_methods=["*"],  # 允许所有方法
+    allow_headers=["*"],  # 允许所有请求头
+)
 app.include_router(trace_router)
 
 # Agent对象只初始化一次
