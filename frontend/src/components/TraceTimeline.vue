@@ -1,12 +1,7 @@
 <script setup lang="ts">
-import TraceNode from './TraceNode.vue'
+import type { TimelineEvent } from '@/types/trace'
+import TraceNode from '@/components/TraceNode.vue'
 
-interface TimelineEvent {
-  step: number
-  event: string
-  type: string
-  description: string
-}
 defineProps<{
   timeline: TimelineEvent[]
 }>()

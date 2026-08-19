@@ -1,5 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import TraceViewer from '../views/TraceViewer.vue'
+import TraceViewer from '@/views/TraceViewer.vue'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),

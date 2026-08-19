@@ -1,4 +1,5 @@
 import uuid
+import json
 from agent.memory import ConversationMemory
 from agent.reasoner import Reasoner
 from agent.executor import ToolExecutor
@@ -46,7 +47,9 @@ class Agent:
 
         # 2. 获取历史消息
         history = self.memory.get_messages(session_id)
-        trace.record("memory_loaded", {"message_count": len(history)})
+        trace.record(
+            "memory_loaded", {"message_count": len(history), "messages": history}
+        )
 
         # 3. 创建 Agent State
         state = AgentState(system_prompt=self.system_prompt, history=history)
@@ -71,7 +74,13 @@ class Agent:
             print(f"========== 第 {state.iteration} 轮 ==========")
 
             try:
-                trace.record("llm_called", {"iteration": state.iteration})
+                trace.record(
+                    "llm_called",
+                    {
+                        "iteration": state.iteration,
+                        "message_count": len(state.messages),
+                    },
+                )
                 # 5. Reasoner：让 LLM 决定下一步
                 response = self.reasoner.think(state.messages)
                 trace.record(
@@ -80,6 +89,15 @@ class Agent:
                         "iteration": state.iteration,
                         "has_tool_calls": bool(response.tool_calls),
                         "tool_call_count": len(response.tool_calls or []),
+                        "content": response.content,
+                        "tool_calls": [
+                            {
+                                "id": tool_call.id,
+                                "name": tool_call.function.name,
+                                "arguments": json.loads(tool_call.function.arguments),
+                            }
+                            for tool_call in (response.tool_calls or [])
+                        ],
                     },
                 )
             except Exception as e:
@@ -117,13 +135,18 @@ class Agent:
             # 8. 执行 Tool Calls
             for tool_call in response.tool_calls:
 
+                try:
+                    tool_arguments = json.loads(tool_call.function.arguments)
+                except (TypeError, json.JSONDecodeError):
+                    tool_arguments = tool_call.function.arguments
+
                 trace.record(
                     "tool_call_requested",
                     {
                         "iteration": state.iteration,
                         "tool_call_id": tool_call.id,
                         "tool_name": tool_call.function.name,
-                        "arguments": tool_call.function.arguments,
+                        "arguments": tool_arguments,
                     },
                 )
                 tool_result = self.executor.execute(tool_call)
@@ -133,6 +156,8 @@ class Agent:
                         "iteration": state.iteration,
                         "tool_call_id": tool_call.id,
                         "tool_name": tool_result["tool_name"],
+                        "arguments": tool_result["args"],
+                        "result": tool_result.get("result"),
                         "success": tool_result["success"],
                     },
                 )
@@ -170,6 +195,7 @@ class Agent:
                             "iteration": state.iteration,
                             "tool_call_id": tool_result["tool_call_id"],
                             "tool_name": tool_result["tool_name"],
+                            "arguments": tool_result.get("args"),
                             "error": tool_result["error"],
                         },
                     )

@@ -1,10 +1,6 @@
 <script setup lang="ts">
-interface TimelineEvent {
-  step: number
-  event: string
-  type: string
-  description: string
-}
+import type { TimelineEvent } from '@/types/trace'
+
 defineProps<{
   item: TimelineEvent
 }>()

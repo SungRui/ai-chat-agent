@@ -10,6 +10,7 @@ class TimelineBuilder:
                 "event": event.event_type,
                 "type": self.get_type(event.event_type),
                 "description": self.describe(event),
+                "data": event.data,
             }
             timeline.append(item)
         return timeline

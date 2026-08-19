@@ -1,4 +1,5 @@
 import axios from 'axios'
+import type { TraceTimeline, TraceResponse } from '@/types/trace'
 
 // 创建 axios 实例
 const request = axios.create({
@@ -9,5 +10,10 @@ const request = axios.create({
 
 // 获取 Agent Trace 时间线
 export function getTraceTimeline(traceId: string) {
-  return request.get(`/api/traces/${traceId}/timeline`)
+  return request.get<TraceTimeline>(`/api/traces/${traceId}/timeline`)
+}
+
+// 获取 Agent 完整 Trace
+export function getTrace(runId: string) {
+  return request.get<TraceResponse>(`/api/traces/${runId}`)
 }

@@ -32,6 +32,7 @@ class TimelineItemResponse(BaseModel):
     event: str
     type: str
     description: str
+    data: dict[str, Any]
 
 
 class TimelineResponse(BaseModel):
