@@ -1,0 +1,5 @@
+Hello Agent!
+
+This is a sample file for the File Reader Tool.
+
+Agent Tool Ecosystem Phase 8.5.4.

@@ -9,6 +9,7 @@ from agent.recovery import RecoveryManager
 from agent.agent_status import AgentStatus
 from execution_trace.recorder import TraceRecorder
 from execution_trace.repository import TraceRepository
+from tools.selector import ToolSelector
 
 # 加载 prompt
 from prompt_loader import load_prompt
@@ -25,6 +26,7 @@ class Agent:
         self.executor = ToolExecutor()
         self.recovery = RecoveryManager()
         self.trace_repository = TraceRepository()
+        self.tool_selector = ToolSelector(top_k=1)
 
         # 系统提示词
         self.system_prompt = {
@@ -51,10 +53,18 @@ class Agent:
             "memory_loaded", {"message_count": len(history), "messages": history}
         )
 
-        # 3. 创建 Agent State
+        # 3. 根据本次用户请求选择相关 Tools
+        selected_tools = self.tool_selector.select_schemas(message)
+
+        print(
+            "[Tool Selection]",
+            [tool["function"]["name"] for tool in selected_tools],
+        )
+
+        # 4. 创建 Agent State
         state = AgentState(system_prompt=self.system_prompt, history=history)
 
-        # 4. Agent 主循环
+        # 5. Agent 主循环
         while state.status == AgentStatus.RUNNING:
 
             # 检查最大执行轮数
@@ -81,8 +91,8 @@ class Agent:
                         "message_count": len(state.messages),
                     },
                 )
-                # 5. Reasoner：让 LLM 决定下一步
-                response = self.reasoner.think(state.messages)
+                # 6. Reasoner：让 LLM 决定下一步
+                response = self.reasoner.think(state.messages, tools=selected_tools)
                 trace.record(
                     "llm_response",
                     {
@@ -104,13 +114,13 @@ class Agent:
                 AgentErrorHandler.handle(state, "llm_error", e)
                 break
 
-            # 6. LLM 直接回答
+            # 7. LLM 直接回答
             if not response.tool_calls:
                 state.answer = response.content or "抱歉，模型没有返回有效回答。"
                 state.status = AgentStatus.COMPLETED
                 break
 
-            # 7. 保存 Assistant Tool Call Message
+            # 8. 保存 Assistant Tool Call Message
             state.messages.append(response)
 
             tool_calls_data = []
@@ -132,7 +142,7 @@ class Agent:
             )
 
             should_rethink = False
-            # 8. 执行 Tool Calls
+            # 9. 执行 Tool Calls
             for tool_call in response.tool_calls:
 
                 try:
@@ -261,14 +271,14 @@ class Agent:
 
             if should_rethink:
                 continue
-        # 9. Agent 非正常结束
+        # 10. Agent 非正常结束
         if state.status in (
             AgentStatus.FAILED,
             AgentStatus.MAX_ITERATIONS,
         ):
             state.answer = AgentErrorHandler.generate_message(state)
 
-        # 10. 保存最终 Assistant Answer
+        # 11. 保存最终 Assistant Answer
         self.memory.add_message(session_id, "assistant", state.answer)
         trace.record(
             "final_answer",

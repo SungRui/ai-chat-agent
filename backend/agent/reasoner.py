@@ -1,6 +1,5 @@
 import time
 from llm import chat_with_ai
-from tools.schema import tools
 from agent.retry import RetryPolicy
 
 
@@ -10,12 +9,16 @@ class Reasoner:
         # 总尝试次数（包含第一次调用）
         self.max_attempts = max_attempts
 
-    def think(self, messages):
+    def think(self, messages, tools=None):
         """
         根据当前上下文，让LLM决定下一步动作。
 
         输入:
-            messages
+            messages:
+                当前 Agent 对话上下文
+            tools:
+                本次 Agent Run 选择出的 Tool Schema。
+                如果为 None，则不提供 Tool。
 
         输出:
             LLM response
@@ -33,7 +36,7 @@ class Reasoner:
 
         for attempt in range(self.max_attempts):
             try:
-                response = chat_with_ai(messages, tools)
+                response = chat_with_ai(messages, tools=tools)
 
                 return response
 

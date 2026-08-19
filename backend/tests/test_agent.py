@@ -54,7 +54,7 @@ def run_test(test_name, session_id, message):
 
 
 def test_case_1():
-    run_test("Case 1：正常 Tool Calling", "test_case_1", "帮我计算 123 * 456")
+    run_test("Case 1：正常 Tool Calling", "test_case_1", "现在几点了")
 
 
 def test_case_2():
@@ -158,13 +158,51 @@ def test_case_9():
     print(result)
 
 
+def test_case_10():
+    run_test(
+        "Case 1：正常 Tool Calling",
+        "test_case_10",
+        """
+        帮我解析下面的 JSON：
+        {"name":"Alice","age":25}
+        """,
+    )
+    # run_test(
+    #     "Case 1：正常 Tool Calling",
+    #     "test_case_10",
+    #     """
+    #     请从下面的 JSON 中读取 user.name：
+    #     {"user":{"name":"Tom","age":30}}
+    #     """,
+    # )
+
+
+def test_case_11():
+    run_test(
+        "Case Web Search",
+        "test_case_web_search",
+        "帮我搜索 Python FastAPI 是什么",
+    )
+
+
+def test_case_12():
+    run_test(
+        "Case File Reader",
+        "test_case_file_reader",
+        "请读取 sample.txt，并告诉我里面写了什么。",
+    )
+
+
 if __name__ == "__main__":
     # test_case_1()
     # test_case_2()
     # test_case_3()
     # test_case_4()
-    test_case_5()
+    # test_case_5()
     # test_case_6()
     # test_case_7()
     # test_case_8()
     # test_case_9()
+    # test_case_10()
+    # test_case_11()
+    test_case_12()

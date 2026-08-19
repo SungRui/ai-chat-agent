@@ -4,7 +4,7 @@ import { getTraceTimeline, getTrace } from '@/api/trace'
 import TraceTimeline from '@/components/TraceTimeline.vue'
 import type { TimelineEvent, RunInfo, MemoryMessage } from '@/types/trace'
 
-const runId = ref('831d3c11-c98a-4de8-aa2a-74995dff8b14')
+const runId = ref('44528905-fc98-4481-8c72-1f02fdd91459')
 const timeline = ref<TimelineEvent[]>([])
 const runInfo = ref<RunInfo | null>(null)
 const loading = ref(false)
