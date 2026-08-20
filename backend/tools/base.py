@@ -10,6 +10,7 @@ class ToolMetadata:
     version: str = "1.0.0"
     risk_level: str = "low"
     timeout: int = 30
+    permission: str = "public"
 
 
 @dataclass(frozen=True)

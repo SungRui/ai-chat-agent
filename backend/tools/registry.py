@@ -20,6 +20,7 @@ TOOLS: dict[str, ToolDefinition] = {
             version="1.0.0",
             risk_level="low",
             timeout=5,
+            permission="public",
         ),
         function=calculate,
         parameters={
@@ -41,6 +42,7 @@ TOOLS: dict[str, ToolDefinition] = {
             version="1.0.0",
             risk_level="low",
             timeout=5,
+            permission="public",
         ),
         function=calculate_bmi,
         parameters={
@@ -66,6 +68,7 @@ TOOLS: dict[str, ToolDefinition] = {
             version="1.0.0",
             risk_level="low",
             timeout=5,
+            permission="public",
         ),
         function=get_current_datetime,
         parameters={
@@ -82,6 +85,7 @@ TOOLS: dict[str, ToolDefinition] = {
             version="1.0.0",
             risk_level="low",
             timeout=5,
+            permission="public",
         ),
         function=json_tool,
         parameters={
@@ -121,6 +125,7 @@ TOOLS: dict[str, ToolDefinition] = {
             version="1.0.0",
             risk_level="medium",
             timeout=10,
+            permission="network.search",
         ),
         function=web_search,
         parameters={
@@ -149,6 +154,7 @@ TOOLS: dict[str, ToolDefinition] = {
             version="1.0.0",
             risk_level="medium",
             timeout=5,
+            permission="filesystem.read",
         ),
         function=file_reader,
         parameters={

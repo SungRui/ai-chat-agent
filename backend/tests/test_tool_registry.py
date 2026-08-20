@@ -8,6 +8,35 @@ from tools.registry import (
     unregister_tool,
     has_tool,
 )
+from tools.registry import (
+    get_tool_definition,
+)
+
+
+def test_tool_permissions():
+
+    expectations = {
+        "calculator": "public",
+        "bmi_calculator": "public",
+        "datetime": "public",
+        "json_tool": "public",
+        "web_search": "network.search",
+        "file_reader": "filesystem.read",
+    }
+
+    for tool_name, expected in expectations.items():
+
+        definition = get_tool_definition(tool_name)
+
+        assert definition is not None
+
+        actual = definition.metadata.permission
+
+        assert actual == expected, (
+            f"{tool_name}: " f"expected {expected}, " f"got {actual}"
+        )
+
+    print("tool permission metadata: PASS")
 
 
 def demo_tool(message: str):
@@ -89,6 +118,9 @@ def main():
     unregister_tool("demo_tool")
 
     print("has_tool:", has_tool("demo_tool"))
+
+    print("\n[6] tool permissions:")
+    test_tool_permissions()
 
     print("\n=== PASS ===")
 

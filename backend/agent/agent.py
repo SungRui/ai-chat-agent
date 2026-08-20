@@ -10,6 +10,7 @@ from agent.agent_status import AgentStatus
 from execution_trace.recorder import TraceRecorder
 from execution_trace.repository import TraceRepository
 from tools.selector import ToolSelector
+from tools.permission import PermissionContext
 
 # 加载 prompt
 from prompt_loader import load_prompt
@@ -27,6 +28,9 @@ class Agent:
         self.recovery = RecoveryManager()
         self.trace_repository = TraceRepository()
         self.tool_selector = ToolSelector(top_k=1)
+        self.permission_context = PermissionContext(
+            permissions=frozenset({"public", "network.search", "filesystem.read"})
+        )
 
         # 系统提示词
         self.system_prompt = {
